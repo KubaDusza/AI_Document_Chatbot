@@ -17,10 +17,19 @@ def get_emotion_dict():
 
 @st.cache_resource(show_spinner=False)
 def get_pipeline():
-    return pipeline(task="text-classification",
-                    model="j-hartmann/emotion-english-distilroberta-base",
-                    top_k=1)
+    try:
+        return pipeline(task="text-classification",
+                        model="j-hartmann/emotion-english-distilroberta-base",
+                        top_k=1)
+    except Exception as e:
+        print(f"⚠️ Could not load emotion model, defaulting to 'neutral'. ({e})")
 
+        # Fallback: dummy classifier that always returns neutral
+        class DummyPipeline:
+            def __call__(self, text):
+                return [[{"label": "neutral", "score": 1.0}]]
+
+        return DummyPipeline()
 class EmotionClassifier:
     def __init__(self, emotion_emoticons_dictionary: dict = None):
         if emotion_emoticons_dictionary is None:
