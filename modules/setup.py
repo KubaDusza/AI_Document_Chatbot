@@ -1,5 +1,7 @@
 from constants import *
 from imports import *
+from modules.chat import ask_question
+
 
 
 def setup():
@@ -14,6 +16,8 @@ def setup():
             # "Report a bug": "https://www.youtube.com/"
         }
     )
+
+
 
     if 'display_clear_button' not in st.session_state:
         st.session_state.display_clear_button = False
@@ -60,6 +64,12 @@ def setup():
         st.session_state.openai_client = openai.OpenAI()
 
 
+    """if 'setup_messages' not in st.session_state:
+        ask_question("Hi!")
+        st.session_state.messages.clear()
+        st.session_state.setup_messages = True"""
+
+
 def grant_access():
     allowed_emails = st.secrets.get("ALLOWED_EMAILS")
     allowed_access_keys = st.secrets.get("ALLOWED_ACCESS_KEYS")
@@ -80,7 +90,7 @@ def grant_access():
             #st.write(
             #    "You are not logged in. You can log in or create streamlit accout here:\n https://share.streamlit.io/")
         else:
-            st.write(f"sorry, email {st.experimental_user.email}has no access. Log in to an allowed account")
+            st.write(f"sorry, email {st.experimental_user.email} has no access. Log in to an allowed account")
 
         st.write("Paste an access key:")
 

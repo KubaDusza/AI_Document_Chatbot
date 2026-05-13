@@ -31,26 +31,33 @@ def display_chat():
             st.markdown(message["content"])
 
 
-def ask_question():
+def ask_question(prompt = None):
     # prompt = st.session_state.prompt
-
-    prompt = st.chat_input("What is up?")  # , key="prompt")
+    if prompt is None:
+        prompt = st.chat_input("What is up?")  # , key="prompt")
 
     st.session_state.prompts.append(prompt)
 
+    print("Prompt:", prompt)
+
     if st.session_state.regenerate:
         last_non_null_text = next((text for text in reversed(st.session_state.prompts) if text is not None), None)
-
+        print("REGENERATE")
         prompt = last_non_null_text
         st.session_state.regenerate = False
 
+    print("past st.session_state.regenerate check")
     if prompt:
         avatar = get_emotion_classifier().classify(prompt)
-
+        #avatar = "🤬"
+        print("past get_emotion_classifier().classify(prompt) ")
         with st.chat_message("user", avatar=avatar):
             st.markdown(prompt)
+            print("past  st.markdown(prompt) ")
 
         st.session_state.messages.append({"role": "user", "content": prompt, "avatar": avatar})
+        print("ADDED TO HISTORY")
+        print(st.session_state.messages)
 
         #rephrased_prompt = rephrase_question()
 
@@ -62,7 +69,7 @@ def ask_question():
         if rephrased_prompt is not None:
 
             docs = st.session_state.vectorstore.similarity_search(rephrased_prompt, k=K)
-
+            print("past docs")
             #display_relevant_fragments(docs)
 
             # st.write(docs)
@@ -70,6 +77,8 @@ def ask_question():
             docs = []
 
         ai_message(docs)
+        print("past ai_message")
+
 
         columns = st.columns(K)
 
@@ -83,7 +92,7 @@ def ask_question():
 
 
 def ai_message(docs):
-
+    print("AI MESSAGE")
     if docs:
         relevant_docs_messages = [{"role": "assistant", "content": "content of document fragment:\n" + doc.page_content} for doc in docs]
     else:

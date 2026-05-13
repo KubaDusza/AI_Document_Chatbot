@@ -1,7 +1,7 @@
 from imports import *
 from modules.setup import setup, grant_access
 from modules.page import sticky_header, display_chat_buttons, display_relevant_fragments
-from modules.chat import display_chat, ask_question
+from modules.chat import display_chat, ask_question, get_emotion_classifier
 from modules.file_handling import docs_uploader, delete_removed_docs
 from modules.page import display_pdfs
 
@@ -33,6 +33,8 @@ def main():
 if __name__ == '__main__':
     load_dotenv()
     setup()
+
+
 
     sticky_header()
 
