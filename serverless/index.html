@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ducky Chatbot 🐤</title>
+<!-- Serverless port of the Streamlit app (app.py). The PDFs are read and split in the browser with the chunk sizes
+     from constants.py; handler.py (through ./api) makes the vectors, rephrases the question and writes the answer.
+     The vectors stay in this page, like FAISS stayed in Streamlit's session state. -->
+<style>
+  :root { --primary: #f9dc4d; --bg: #0E1117; --panel: #262730; --text: #FAFAFA; --muted: #a3a8b8; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--bg); color: var(--text); font-size: 14px; }
+  a { color: var(--primary); }
+  .layout { display: grid; grid-template-columns: 18rem 1fr; min-height: 100vh; }
+  aside { background: var(--panel); padding: 1.2rem; overflow-y: auto; }
+  main { padding: 1.2rem 1.6rem; min-width: 0; max-width: 60rem; }
+  h1 { position: sticky; top: 0; background: var(--bg); margin: 0 0 1rem; padding: 0.6rem 0; border-bottom: 4px solid var(--panel); font-size: 1.6rem; z-index: 1; }
+  .drop { border: 1px dashed var(--muted); border-radius: 8px; padding: 1rem; text-align: center; cursor: pointer; }
+  .drop input { display: none; }
+  .docs { list-style: none; padding: 0; margin: 0.8rem 0; }
+  .docs li { display: flex; justify-content: space-between; gap: 0.5rem; padding: 0.3rem 0; border-bottom: 1px solid #3a3b46; }
+  .docs button { background: none; color: var(--muted); border: 0; cursor: pointer; padding: 0 0.2rem; }
+  .message { display: flex; gap: 0.6rem; margin: 0.8rem 0; }
+  .avatar { font-size: 1.5rem; line-height: 1; flex: none; width: 2rem; text-align: center; }
+  .bubble { background: var(--panel); border-radius: 8px; padding: 0.6rem 0.8rem; min-width: 0; flex: 1; }
+  .bubble p { margin: 0.3rem 0; }
+  pre { white-space: pre-wrap; word-break: break-word; background: #1b1c24; padding: 0.5rem; border-radius: 6px; font-size: 12px; }
+  details { background: var(--panel); border-radius: 8px; padding: 0.5rem 0.8rem; margin: 0.6rem 0; }
+  summary { cursor: pointer; }
+  form { display: flex; gap: 0.5rem; margin-top: 1rem; }
+  form input { flex: 1; font: inherit; padding: 0.65rem; border: 1px solid #3a3b46; border-radius: 8px; background: var(--panel); color: var(--text); }
+  button { font: inherit; background: var(--primary); color: #111; border: 0; border-radius: 8px; padding: 0.55rem 0.9rem; cursor: pointer; }
+  button.secondary { background: var(--panel); color: var(--text); border: 1px solid #3a3b46; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-top: 0.6rem; }
+  .status { color: var(--muted); font-size: 12px; margin-top: 0.5rem; min-height: 1em; }
+  @media (max-width: 800px) { .layout { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside>
+    <label class="drop">Add your Duckuments here! (PDF)<input id="files" type="file" accept="application/pdf" multiple></label>
+    <ul class="docs" id="docs"></ul>
+    <p class="status" id="doc-status"></p>
+    <p class="status">Serverless version: Amazon Bedrock instead of OpenAI. Your PDFs are read in this browser; only the text pieces are sent for search and answers, and nothing is stored. <a href="https://github.com/KubaDusza/AI_Document_Chatbot">Code</a></p>
+  </aside>
+  <main>
+    <h1>Ducky Chatbot 🐤</h1>
+    <div id="chat"></div>
+    <details id="fragments-box" hidden><summary>relevant fragments</summary><div id="fragments"></div></details>
+    <form id="ask"><input id="prompt" placeholder="What is up?" autocomplete="off" aria-label="Ask a question"><button>Send</button></form>
+    <div class="buttons" id="chat-buttons" hidden><button type="button" class="secondary" id="clear">clear</button><button type="button" class="secondary" id="regenerate">regenerate</button></div>
+    <p class="status" id="status"></p>
+  </main>
+</div>
+<script type="module">
+import * as pdfjs from "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.min.mjs";
+pdfjs.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.worker.min.mjs";
+
+const api = new URL("api", location.href.replace(/[^/]*$/, ""));
+const $ = id => document.getElementById(id);
+const state = { messages: [], docs: [], config: { chunk_size: 5000, chunk_overlap: 500, k: 2, max_documents: 6, icon: "🐤" } };
+
+function escapeHtml(text) { return text.replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c])); }
+function markdown(text) {
+  const blocks = escapeHtml(text || "").split(/```(?:\w+)?\n?/);
+  return blocks.map((part, i) => i % 2 ? `<pre>${part}</pre>` : part.split(/\n{2,}/).map(chunk => {
+    const lines = chunk.split("\n");
+    const inline = s => s.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\*(.+?)\*/g, "<i>$1</i>").replace(/`(.+?)`/g, "<code>$1</code>");
+    if (lines.every(l => /^\s*([-*]|\d+\.)\s/.test(l) || !l.trim())) return "<ul>" + lines.filter(l => l.trim()).map(l => `<li>${inline(l.replace(/^\s*([-*]|\d+\.)\s/, ""))}</li>`).join("") + "</ul>";
+    return `<p>${inline(chunk).replace(/\n/g, "<br>")}</p>`;
+  }).join("")).join("");
+}
+async function call(body) {
+  const response = await fetch(api, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || response.status);
+  return data;
+}
+
+// Like get_doc_text(): the text of every page, each starting with "# page n#".
+async function pdfText(file) {
+  const pdf = await pdfjs.getDocument({data: await file.arrayBuffer()}).promise;
+  let text = "";
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const content = await (await pdf.getPage(n)).getTextContent();
+    text += `\n# page ${n - 1}#\n` + content.items.map(item => item.str + (item.hasEOL ? "\n" : " ")).join("");
+  }
+  return text;
+}
+// Like RecursiveCharacterTextSplitter: pieces up to chunk_size, overlapping by chunk_overlap, cut at a paragraph,
+// line or space when possible.
+function split(text, size, overlap) {
+  const chunks = [];
+  let start = 0;
+  while (start < text.length) {
+    let end = Math.min(start + size, text.length);
+    if (end < text.length) {
+      const window = text.slice(start, end);
+      const cut = Math.max(window.lastIndexOf("\n\n"), window.lastIndexOf("\n"), window.lastIndexOf(" "));
+      if (cut > size / 2) end = start + cut;
+    }
+    const chunk = text.slice(start, end).trim();
+    if (chunk) chunks.push(chunk);
+    if (end >= text.length) break;
+    start = Math.max(end - overlap, start + 1);
+  }
+  return chunks;
+}
+
+function renderDocs() {
+  $("docs").innerHTML = state.docs.map((d, i) => `<li><span>${escapeHtml(d.name)} (${d.chunks.length})</span><button data-i="${i}" aria-label="Remove ${escapeHtml(d.name)}">×</button></li>`).join("");
+}
+$("docs").addEventListener("click", e => { if (e.target.dataset.i) { state.docs.splice(+e.target.dataset.i, 1); renderDocs(); } });
+
+$("files").addEventListener("change", async e => {
+  const files = [...e.target.files];
+  e.target.value = "";
+  for (const file of files) {
+    if (state.docs.length >= state.config.max_documents) { $("doc-status").textContent = `stopped at file ${file.name}`; break; }
+    try {
+      $("doc-status").textContent = `Reading ${file.name}…`;
+      const chunks = split(await pdfText(file), state.config.chunk_size, state.config.chunk_overlap);
+      const vectors = [];
+      for (let i = 0; i < chunks.length; i += 20) {
+        $("doc-status").textContent = `Processing ${file.name}: ${Math.min(i + 20, chunks.length)} of ${chunks.length} pieces`;
+        vectors.push(...(await call({action: "embed", texts: chunks.slice(i, i + 20)})).vectors);
+      }
+      state.docs.push({name: file.name.replace(/\.pdf$/i, ""), chunks, vectors});
+      renderDocs();
+      $("doc-status").textContent = "";
+      if (!state.messages.length) $("prompt").value = state.config.first_message || "";
+    } catch (error) {
+      $("doc-status").textContent = `Error processing PDF: ${error.message}`;
+    }
+  }
+});
+
+function renderChat() {
+  $("chat").innerHTML = state.messages.map(m => `<div class="message"><div class="avatar">${m.avatar || ""}</div><div class="bubble">${markdown(m.content)}</div></div>`).join("");
+  $("chat-buttons").hidden = !state.messages.length;
+}
+function topFragments(vector) {
+  const scored = [];
+  for (const doc of state.docs) doc.vectors.forEach((v, i) => scored.push({score: v.reduce((sum, x, j) => sum + x * vector[j], 0), text: doc.chunks[i], name: doc.name}));
+  return scored.sort((a, b) => b.score - a.score).slice(0, state.config.k);
+}
+
+async function send(prompt) {
+  state.messages.push({role: "user", content: prompt, avatar: "🙂"});
+  renderChat();
+  $("ask").querySelector("button").disabled = true;
+  try {
+    const history = state.messages.map(({role, content}) => ({role, content}));
+    let fragments = [];
+    if (state.docs.length) {
+      $("status").textContent = "Searching your documents…";
+      const query = await call({action: "query", messages: history});
+      state.messages[state.messages.length - 1].avatar = query.avatar;
+      fragments = topFragments(query.vector);
+      $("fragments").innerHTML = fragments.map(f => `<pre>${escapeHtml(f.name)}\n\n${escapeHtml(f.text)}</pre>`).join("");
+      $("fragments-box").hidden = false;
+      renderChat();
+    }
+    $("status").textContent = "Quack… thinking";
+    const answer = await call({action: "answer", messages: history, fragments: fragments.map(f => f.text)});
+    state.messages.push({role: "assistant", content: answer.reply, avatar: answer.avatar || state.config.icon});
+    $("status").textContent = "";
+  } catch (error) {
+    $("status").textContent = "Something went wrong: " + error.message;
+  }
+  $("ask").querySelector("button").disabled = false;
+  renderChat();
+}
+$("ask").addEventListener("submit", e => {
+  e.preventDefault();
+  const prompt = $("prompt").value.trim();
+  if (!prompt) return;
+  $("prompt").value = "";
+  send(prompt);
+});
+$("clear").addEventListener("click", () => { state.messages = []; renderChat(); $("fragments-box").hidden = true; });
+$("regenerate").addEventListener("click", () => {
+  const lastUser = [...state.messages].reverse().find(m => m.role === "user");
+  if (!lastUser) return;
+  state.messages = state.messages.slice(0, state.messages.lastIndexOf(lastUser));
+  send(lastUser.content);
+});
+fetch(api).then(r => r.json()).then(config => { state.config = {...state.config, ...config}; })
+  .catch(() => { $("status").textContent = "The demo backend could not be reached."; });
+</script>
+</body>
+</html>

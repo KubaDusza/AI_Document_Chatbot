@@ -1,4 +1,11 @@
 
+
+## Serverless version (December 2026)
+
+Live demo: https://jakubdusza.com/demos/ducky/
+
+The original Streamlit app below is kept as it was. `serverless/` adds a version that runs without a server: `serverless/index.html` is the page and `serverless/handler.py` is an AWS Lambda function that does one chat turn with Amazon Bedrock (Nova models, Titan embeddings) instead of OpenAI. It reuses `constants.py` unchanged. The duck mood of each message, which came from a local PyTorch model, now comes from a short Bedrock call, so the function needs no PyTorch. A daily message cap keeps a public demo from running up a bill. The deployment script lives in the portfolio repository (`scripts/setup-demos.sh`).
+
 # 🦆 Ducky Chatbot 🐤
 [duckyai.streamlit.app](https://duckyai.streamlit.app/?access_key=bbe22d09-e2dc-40ce-8617-82421a285b05)
 An AI assistant created to be helpful, harmless, and honest. Just like a friendly duck! *quack!*
