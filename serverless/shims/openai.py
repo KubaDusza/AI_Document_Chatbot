@@ -2,6 +2,7 @@
 shape of answer (stream chunks with choices[0].delta.content / .tool_calls), answered by Amazon Bedrock through
 handler.py. The model name is ignored; handler.py picks the Bedrock model."""
 
+import json
 from types import SimpleNamespace
 
 import backend
@@ -44,8 +45,20 @@ class _Embeddings:
     def create(self, input, model=None, **kwargs):
         texts = [input] if isinstance(input, str) else list(input)
         vectors = []
-        for start in range(0, len(texts), 20):
-            vectors += backend.post({"action": "embeddings", "input": texts[start:start + 20]})["data"]
+        # server.py reads 200,000 bytes and handler.py takes at most 20 texts.
+        # backend.py uses ASCII-escaped JSON, so a Unicode character can take 12 bytes.
+        batch = []
+        size = 0
+        for text in texts:
+            encoded_size = len(json.dumps(text)) + 2
+            if batch and (len(batch) == 20 or size + encoded_size > 199_900):
+                vectors.extend(backend.post({"action": "embeddings", "input": batch})["data"])
+                batch = []
+                size = 0
+            batch.append(text)
+            size += encoded_size
+        if batch:
+            vectors.extend(backend.post({"action": "embeddings", "input": batch})["data"])
         return SimpleNamespace(data=[SimpleNamespace(index=i, embedding=v) for i, v in enumerate(vectors)])
 
 

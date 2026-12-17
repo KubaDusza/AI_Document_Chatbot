@@ -29,6 +29,7 @@ def display_chat():
     for message in st.session_state.messages:
         with st.chat_message(message["role"], avatar=message["avatar"]):
             st.markdown(message["content"])
+            display_relevant_fragments(message.get("match"))
 
 
 def ask_question(prompt = None):
@@ -38,61 +39,23 @@ def ask_question(prompt = None):
 
     st.session_state.prompts.append(prompt)
 
-    print("Prompt:", prompt)
-
     if st.session_state.regenerate:
         last_non_null_text = next((text for text in reversed(st.session_state.prompts) if text is not None), None)
-        print("REGENERATE")
         prompt = last_non_null_text
         st.session_state.regenerate = False
 
-    print("past st.session_state.regenerate check")
     if prompt:
         avatar = get_emotion_classifier().classify(prompt)
-        #avatar = "🤬"
-        print("past get_emotion_classifier().classify(prompt) ")
         with st.chat_message("user", avatar=avatar):
             st.markdown(prompt)
-            print("past  st.markdown(prompt) ")
-
         st.session_state.messages.append({"role": "user", "content": prompt, "avatar": avatar})
-        print("ADDED TO HISTORY")
-        print(st.session_state.messages)
 
-        #rephrased_prompt = rephrase_question()
-
-
-        # skipping the reprhasing for now
-
-        rephrased_prompt = prompt
-
-        if rephrased_prompt is not None:
-
-            docs = st.session_state.vectorstore.similarity_search(rephrased_prompt, k=K)
-            print("past docs")
-            #display_relevant_fragments(docs)
-
-            # st.write(docs)
-        else:
-            docs = []
-
+        store = st.session_state.vectorstore
+        docs = store.similarity_search(prompt, k=K) if store is not None else []
         ai_message(docs)
-        print("past ai_message")
-
-
-        columns = st.columns(K)
-
-        x = '''any_expanded = False
-        for i, column in enumerate(columns):
-            if not any_expanded:
-                with column:
-                    with st.expander(docs[i].page_content[:10] + "..."):
-                        any_expanded = True
-                        write_atsize(docs[i].page_content, 12)'''
 
 
 def ai_message(docs):
-    print("AI MESSAGE")
     if docs:
         relevant_docs_messages = [{"role": "assistant", "content": "content of document fragment:\n" + doc.page_content} for doc in docs]
     else:
@@ -118,11 +81,13 @@ def ai_message(docs):
             message_placeholder.markdown(full_response + "▌")
 
         message_placeholder.markdown(full_response)
-    st.session_state.messages.append({"role": "assistant", "content": full_response, "avatar": MAIN_ICON})
+        match = docs[0] if docs else None
+        display_relevant_fragments(match)
 
-
-
-
+    # Keep the original result with this turn. Only role and content go into later prompts.
+    st.session_state.messages.append({
+        "role": "assistant", "content": full_response, "avatar": MAIN_ICON, "match": match,
+    })
 
 
 ####################

@@ -1,8 +1,8 @@
 from imports import *
 from modules.setup import setup, grant_access
-from modules.page import sticky_header, display_chat_buttons, display_relevant_fragments
+from modules.page import sticky_header, display_chat_buttons
 from modules.chat import display_chat, ask_question, get_emotion_classifier
-from modules.file_handling import docs_uploader, delete_removed_docs
+from modules.file_handling import docs_uploader
 from modules.page import display_pdfs
 
 
@@ -17,8 +17,7 @@ def main():
 
 
 
-    current_widget_docs = docs_uploader(uploader_placeholder)
-    delete_removed_docs(current_widget_docs)
+    docs_uploader(uploader_placeholder)
 
 
 

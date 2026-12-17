@@ -7,4 +7,4 @@ secondaryBackgroundColor="#262730"
 textColor="#FAFAFA"
 font="monospace"
 [server]
-maxUploadSize=1
+maxUploadSize=25

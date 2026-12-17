@@ -42,8 +42,7 @@ def setup():
         st.session_state.docs = []
 
     if "vectorstore" not in st.session_state:
-        st.session_state.vectorstore = FAISS.from_texts([""], OpenAIEmbeddings(), metadatas=[
-            {"doc_uuid": None, "file_name": None}])
+        st.session_state.vectorstore = None
 
     if "first_question_asked" not in st.session_state:
         st.session_state.first_question_asked = False

@@ -1,22 +1,15 @@
 from imports import *
 from constants import *
-from utils.utils import get_uuid
 
 
 def get_doc_text(doc):
-    text = ""
-    pdf_reader = PdfReader(doc)
-    for page_num, page in enumerate(pdf_reader.pages):
-        text += f"\n# page {page_num}#\n"
-        text += page.extract_text()
-
-    return text
-
-
-
-
-
-
+    doc.seek(0)
+    pages = []
+    for number, page in enumerate(PdfReader(doc).pages, start=1):
+        text = (page.extract_text() or "").strip()
+        if text:
+            pages.append(f"Page {number}\n{text}")
+    return "\n\n".join(pages)
 
 
 @st.cache_resource(show_spinner=False)
@@ -27,159 +20,60 @@ def get_text_splitter():
         length_function=len
     )
 
-def handle_documents():
-    if st.session_state.first_file_uploaded:
-        start = time.time()
-        with st.spinner("Processing files"):
 
-            new_docs = []
-            for i, doc in enumerate(st.session_state.docs):
+def index_pdf(doc):
+    try:
+        text = get_doc_text(doc)
+    except Exception:
+        st.warning("Couldn’t read this PDF. Check that it opens without a password.")
+        return []
+    if not text:
+        st.warning("This PDF has no readable text. Try a PDF with selectable text.")
+        return []
 
-                if i >= MAX_NUM_DOCUMENTS:
-                    st.write("stopped at file", doc.name)
-                    break
+    chunks = get_text_splitter().split_text(text)
+    metadata = {"file_name": doc.name}
+    metadatas = [metadata] * len(chunks)
+    store = st.session_state.vectorstore
+    if store is None:
+        store = FAISS.from_texts(chunks, OpenAIEmbeddings(), metadatas=metadatas)
+        st.session_state.vectorstore = store
+        return list(store.index_to_docstore_id.values())
+    return store.add_texts(chunks, metadatas=metadatas)
 
-                file_name, extension = os.path.splitext(doc.name)
 
-                raw_text = get_doc_text(doc)
+def handle_documents(docs):
+    # Streamlit keeps file IDs across reruns. Never parse a large PDF again for each chat turn.
+    indexed = st.session_state.document_dict
+    active = {doc.file_id: doc for doc in docs[:MAX_NUM_DOCUMENTS]}
+    for file_id in indexed.keys() - active.keys():
+        ids = indexed.pop(file_id)
+        if ids:
+            st.session_state.vectorstore.delete(ids)
+    if not any(indexed.values()):
+        st.session_state.vectorstore = None
 
-                doc_uuid = get_uuid(raw_text)
-                metadata = {"doc_uuid": doc_uuid, "file_name": file_name}
-
-                if not st.session_state.document_dict.get(tuple(metadata.values()), False):
-                    # st.text(st.session_state.document_dict)
-                    # st.write("NEW DOCUMENT!", file_name)
-                    new_docs.append(Document(page_content=raw_text, metadata=metadata))
-                    st.session_state.document_dict[tuple(metadata.values())] = {"active": True, "chunk_ids": []}
-                    # st.text(st.session_state.document_dict)
-
-            #if new_docs:
-                # list_new_docs_names = '\n'.join([doc.metadata["file_name"] for doc in new_docs])
-                #st.success(f"uploaded documents:", icon='✅')
-                #for doc in new_docs:
-                 #   st.success(doc.metadata["file_name"])
-
-            #if MAX_NUM_DOCUMENTS < len(st.session_state.docs):
-            #    st.error(f"maximum number of unique documents is {MAX_NUM_DOCUMENTS}. Didn't upload docs:", icon="❌")
-             #   for doc in st.session_state.docs[MAX_NUM_DOCUMENTS:]:
-            #        st.error(doc.name)
-
-                # num_not_uploaded = len(st.session_state.docs) - MAX_NUM_DOCUMENTS
-                # list_of_unuploaded_docs = '\n'.join([doc.name for doc in st.session_state.docs[MAX_NUM_DOCUMENTS:]])
-
-            if len(new_docs) > 0:
-                doc_start = time.time()
-
-                text_splitter = get_text_splitter()
-                metadatas = []
-                chunks = []
-                for doc in new_docs:
-                    new_chunks = text_splitter.split_text(text=doc.page_content)
-                    chunks += new_chunks
-                    metadatas += [doc.metadata for _ in new_chunks]
-
-                chunking_end = time.time()
-                # st.write(f"chunking new docs took {chunking_end - doc_start} seconds")
-
-                if "vectorstore" not in st.session_state:
-                    st.session_state.vectorstore = FAISS.from_texts(chunks, metadatas=metadatas,
-                                                                    embedding=st.session_state.embeddings)
-                else:
-                    vectorstore_start = time.time()
-                    st.session_state.vectorstore.add_texts(chunks, metadatas=metadatas)
-                    vectorstore_end = time.time()
-                    # st.write(f"embedding new docs took {vectorstore_end - vectorstore_start} seconds")
-
-                indexing_start = time.time()
-
-                for i, metadata in enumerate(metadatas):
-                    index = st.session_state.vectorstore.index.ntotal - i - 1
-                    st.session_state.document_dict[tuple(metadata.values())]["chunk_ids"].append(
-                        st.session_state.vectorstore.index_to_docstore_id[index])
-
-                indexing_end = time.time()
-                # st.write(f"indexing new docs took {indexing_end - indexing_start} seconds")
-
-                doc_end = time.time()
-                # st.write(f"processing new docs took {doc_end - doc_start} seconds")
-
-            # st.text("document dict " + str(st.session_state.document_dict))
-            # st.write("docs", st.session_state.docs)
-
-        del_start = time.time()
-        # st.write(st.session_state.docs)
-        # delete_removed_docs()
-        del_end = time.time()
-        end = time.time()
-
-        # st.write("processing took", end-start, "seconds")
-        # st.write("deleting took", del_end - del_start, "seconds")
+    for file_id, doc in active.items():
+        if file_id not in indexed:
+            with st.spinner("Processing PDF"):
+                try:
+                    indexed[file_id] = index_pdf(doc)
+                except RuntimeError as error:
+                    st.error(str(error))
+                    indexed[file_id] = []
 
 
 def docs_uploader(container):
     if st.session_state.first_file_uploaded:
         container = st.sidebar
 
-    with container:
+    docs = container.file_uploader('Add your Duckuments here!', accept_multiple_files=True,
+                                   label_visibility="collapsed", type=ACCEPTED_DOCUMENT_TYPES)
+    if docs and not st.session_state.first_file_uploaded:
+        st.session_state.first_file_uploaded = True
+        st.rerun()
 
-        current_widget_docs = container.file_uploader('Add your Duckuments here!', accept_multiple_files=True,
-                                       label_visibility="collapsed", type=ACCEPTED_DOCUMENT_TYPES)
-
-
-        if current_widget_docs != st.session_state.docs:
-
-            if not st.session_state.first_file_uploaded:
-                st.session_state.first_file_uploaded = True
-                st.rerun()
-
-            st.session_state.docs = current_widget_docs
-            handle_documents()
-
-    return current_widget_docs
-
-
-def delete_removed_docs(docs):
-    doc_metadata = [(get_uuid(get_doc_text(doc)), os.path.splitext(doc.name)[0]) for doc in docs]
-    # st.write("deleting unused docs:")
-    # st.write("st.session_state.docs:", st.session_state.docs)
-    # st.text("document dict: " + str(st.session_state.document_dict))
-
-    docs_to_delete = []
-    chunks_to_delete = []
-
-    for metadata, data in st.session_state.document_dict.items():
-        if metadata not in doc_metadata:
-            docs_to_delete.append(metadata)
-            if not data["chunk_ids"]:
-                continue
-            # st.write("removed doc", metadata)
-            chunks_to_delete += data["chunk_ids"]
-            # st.session_state.vectorstore.delete(data["chunk_ids"])
-
-    if chunks_to_delete:
-        try:
-            st.session_state.vectorstore.delete(chunks_to_delete)
-        except Exception as e:
-            print(f"Error {e}")
-
-    for doc in docs_to_delete:
-        del st.session_state.document_dict[doc]
-
-    chunks_to_delete = []
-
-    for id, doc in st.session_state.vectorstore.docstore._dict.items():
-        metadata = (doc.metadata["doc_uuid"], doc.metadata["file_name"])
-
-        if not st.session_state.document_dict.get(metadata, False):
-            chunks_to_delete.append(id)
-
-    if chunks_to_delete:
-        try:
-            st.session_state.vectorstore.delete(chunks_to_delete)
-        except Exception as e:
-            print(f"Error {e}")
-
-
-
-
-
+    if len(docs) > MAX_NUM_DOCUMENTS:
+        st.warning(f"Only the first {MAX_NUM_DOCUMENTS} PDFs are included.")
+    st.session_state.docs = docs
+    handle_documents(docs)

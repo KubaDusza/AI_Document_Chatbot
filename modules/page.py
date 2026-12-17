@@ -18,6 +18,11 @@ def sticky_header():
             top: 2rem;
             z-index: 999;
         }
+        div[data-testid="stChatMessage"] [data-testid="stText"] {
+            color: #bfc4ce;
+            font-size: 0.875rem;
+            overflow-wrap: anywhere;
+        }
         .fixed-header {
             border-bottom: 4px solid #262730;
         }
@@ -43,22 +48,27 @@ def display_pdfs():
             except Exception as e:
                 st.write("Error processing PDF: ", str(e))
 
-def display_relevant_fragments(docs):
-
-    if docs is None:
+def display_relevant_fragments(match):
+    if match is None:
         return
 
-
-    num_of_fragments = len(docs)
-
-
-    if num_of_fragments != 0:
-        with st.expander(f"relevant fragments", expanded=False):
-
-            columns = st.columns(num_of_fragments)
-            for column, doc in zip(columns, docs):
-
-                    column.text(doc.page_content)
+    # PDF content and filenames are untrusted. Render both literally, including Markdown.
+    title = f"Top match · {match.metadata['file_name']}"
+    first_line, _, rest = match.page_content.partition("\n")
+    passage = match.page_content
+    if first_line.startswith("Page ") and first_line[5:].isdigit() and rest:
+        title += f" · {first_line}"
+        passage = rest
+    st.text(title)
+    preview = " ".join(passage.split())
+    if len(passage) <= 220:
+        st.text(passage)
+    else:
+        if len(preview) > 220:
+            preview = preview[:220].rsplit(" ", 1)[0] + "…"
+        st.text(preview)
+        with st.expander("Show full passage"):
+            st.text(match.page_content)
 
 
 def clear_regenerate_button_callback():
