@@ -52,23 +52,10 @@ def display_relevant_fragments(match):
     if match is None:
         return
 
-    # PDF content and filenames are untrusted. Render both literally, including Markdown.
-    title = f"Top match · {match.metadata['file_name']}"
-    first_line, _, rest = match.page_content.partition("\n")
-    passage = match.page_content
-    if first_line.startswith("Page ") and first_line[5:].isdigit() and rest:
-        title += f" · {first_line}"
-        passage = rest
-    st.text(title)
-    preview = " ".join(passage.split())
-    if len(passage) <= 220:
-        st.text(passage)
-    else:
-        if len(preview) > 220:
-            preview = preview[:220].rsplit(" ", 1)[0] + "…"
-        st.text(preview)
-        with st.expander("Show full passage"):
-            st.text(match.page_content)
+    with st.expander("relevant fragments", expanded=False):
+        # Render the filename and PDF text literally, including any Markdown.
+        st.text(match.metadata["file_name"])
+        st.text(match.page_content)
 
 
 def clear_regenerate_button_callback():

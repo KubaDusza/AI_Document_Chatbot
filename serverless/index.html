@@ -37,7 +37,7 @@ import { mount } from "https://cdn.jsdelivr.net/npm/@stlite/browser@1.13.0/build
 // Opened from the repository (serverless/index.html) the files are one folder up; on the site they sit beside it.
 const root = new URL(location.pathname.endsWith("/serverless/index.html") ? "../" : "./", location.href);
 const files = Object.fromEntries(JSON.parse(document.getElementById("app-files").textContent)
-  .map(path => [path === "serverless/streamlit_app.py" ? "streamlit_app.py" : path, {url: new URL(path + "?v=2026-12-17", root).href}]));
+  .map(path => [path === "serverless/streamlit_app.py" ? "streamlit_app.py" : path, {url: new URL(path + "?v=2026-12-17b", root).href}]));
 files["serverless/shims/api_url.txt"] = new URL("api", root).href;
 // The original reads its OpenAI key and access list from secrets.toml; the key is not used, and the demo is open.
 files[".streamlit/secrets.toml"] = 'OPENAI_API_KEY = "not used"\nALLOWED_EMAILS = []\nALLOWED_ACCESS_KEYS = [""]\n';
